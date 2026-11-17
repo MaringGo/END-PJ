@@ -36,6 +36,7 @@ services:
         condition: service_healthy
     volumes:
       - ./backend/src:/app/src
+      - ./backend/seed.js:/app/seed.js
     command: npm run dev
 
   frontend:
@@ -48,6 +49,8 @@ services:
       - backend
     environment:
       VITE_API_URL: http://localhost:5000/api
+    volumes:
+      - ./frontend/dist:/app/dist
 
 volumes:
   postgres_data:

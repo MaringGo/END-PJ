@@ -100,6 +100,19 @@ export const initializeDatabase = async () => {
       END $$;
     `);
 
+    // Migration helper for stock_logs table: ensure inventory_id exists and change_quantity is numeric
+    await pool.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='stock_logs' AND column_name='inventory_id') THEN
+          ALTER TABLE stock_logs ADD COLUMN inventory_id INT REFERENCES inventory(id) ON DELETE SET NULL;
+        END IF;
+        ALTER TABLE stock_logs ALTER COLUMN change_quantity TYPE DECIMAL(10, 2);
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END $$;
+    `);
+
     // Create order_items table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS order_items (
@@ -176,11 +189,12 @@ export const initializeDatabase = async () => {
 
     console.log('✅ Database tables initialized successfully');
 
-    // Auto-seed initial data if users table is empty
+    // Auto-seed initial data if users or ingredients table is empty
     try {
       const userCountRes = await pool.query('SELECT COUNT(*) FROM users');
-      if (parseInt(userCountRes.rows[0].count, 10) === 0) {
-        console.log('🌱 Database is empty. Auto-seeding initial users, products, and raw materials...');
+      const ingCountRes = await pool.query('SELECT COUNT(*) FROM product_ingredients');
+      if (parseInt(userCountRes.rows[0].count, 10) === 0 || parseInt(ingCountRes.rows[0].count, 10) === 0) {
+        console.log('🌱 Auto-seeding initial users, products, raw materials, and recipes...');
         const { seedDatabase } = await import('../../seed.js');
         await seedDatabase(pool);
       }
