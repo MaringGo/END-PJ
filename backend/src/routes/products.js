@@ -8,7 +8,7 @@ const router = express.Router();
 router.get('/', async (req, res) => {
   try {
     const query = `
-      SELECT p.id, p.name, p.description, p.price, p.stock, p.category_id, c.name as category
+      SELECT p.id, p.name, p.description, p.price, p.stock, p.category_id, p.image_url, c.name as category
       FROM products p
       LEFT JOIN categories c ON p.category_id = c.id
       ORDER BY p.id
@@ -38,7 +38,7 @@ router.get('/category/:category_id', async (req, res) => {
   const { category_id } = req.params;
   try {
     const query = `
-      SELECT id, name, description, price, stock, category_id
+      SELECT id, name, description, price, stock, category_id, image_url
       FROM products
       WHERE category_id = $1
       ORDER BY name
@@ -56,7 +56,7 @@ router.get('/:id', async (req, res) => {
   const { id } = req.params;
   try {
     const query = `
-      SELECT p.id, p.name, p.description, p.price, p.stock, p.category_id, c.name as category
+      SELECT p.id, p.name, p.description, p.price, p.stock, p.category_id, p.image_url, c.name as category
       FROM products p
       LEFT JOIN categories c ON p.category_id = c.id
       WHERE p.id = $1
@@ -74,7 +74,7 @@ router.get('/:id', async (req, res) => {
 
 // Create product (Admin/Manager only)
 router.post('/', authMiddleware, roleMiddleware(['admin', 'manager']), async (req, res) => {
-  const { name, description, price, stock, category_id } = req.body;
+  const { name, description, price, stock, category_id, image_url } = req.body;
 
   if (!name || !price) {
     return res.status(400).json({ error: 'Name and price are required' });
@@ -82,11 +82,11 @@ router.post('/', authMiddleware, roleMiddleware(['admin', 'manager']), async (re
 
   try {
     const query = `
-      INSERT INTO products (name, description, price, stock, category_id)
-      VALUES ($1, $2, $3, $4, $5)
+      INSERT INTO products (name, description, price, stock, category_id, image_url)
+      VALUES ($1, $2, $3, $4, $5, $6)
       RETURNING *
     `;
-    const result = await pool.query(query, [name, description, price, stock || 0, category_id]);
+    const result = await pool.query(query, [name, description, price, stock || 0, category_id, image_url || null]);
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error(error);
@@ -97,7 +97,7 @@ router.post('/', authMiddleware, roleMiddleware(['admin', 'manager']), async (re
 // Update product (Admin/Manager only)
 router.put('/:id', authMiddleware, roleMiddleware(['admin', 'manager']), async (req, res) => {
   const { id } = req.params;
-  const { name, description, price, stock, category_id } = req.body;
+  const { name, description, price, stock, category_id, image_url } = req.body;
 
   try {
     const query = `
@@ -106,11 +106,12 @@ router.put('/:id', authMiddleware, roleMiddleware(['admin', 'manager']), async (
           description = COALESCE($3, description),
           price = COALESCE($4, price),
           stock = COALESCE($5, stock),
-          category_id = COALESCE($6, category_id)
+          category_id = COALESCE($6, category_id),
+          image_url = COALESCE($7, image_url)
       WHERE id = $1
       RETURNING *
     `;
-    const result = await pool.query(query, [id, name, description, price, stock, category_id]);
+    const result = await pool.query(query, [id, name, description, price, stock, category_id, image_url]);
     if (result.rows.length === 0) {
       return res.status(404).json({ error: 'Product not found' });
     }

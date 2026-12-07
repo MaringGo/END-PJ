@@ -18,8 +18,14 @@
             :key="item.id"
             class="card bg-base-100 shadow-sm sm:flex-row items-center p-4 gap-4"
           >
-            <!-- Simulated item image -->
-            <div class="w-24 h-24 bg-gradient-to-br from-primary/20 to-secondary/20 rounded-xl flex items-center justify-center text-3xl shrink-0">
+            <!-- Product Thumbnail -->
+            <img
+              v-if="item.image_url"
+              :src="item.image_url"
+              :alt="item.name"
+              class="w-24 h-24 rounded-xl object-cover shrink-0 shadow-sm border border-base-200"
+            />
+            <div v-else class="w-24 h-24 bg-gradient-to-br from-primary/20 to-secondary/20 rounded-xl flex items-center justify-center text-3xl shrink-0">
               🍲
             </div>
             

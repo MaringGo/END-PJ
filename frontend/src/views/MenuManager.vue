@@ -43,8 +43,19 @@
               <tr v-for="product in products" :key="product.id" class="hover:bg-gray-50/50 transition-colors group">
                 <td class="text-gray-500 font-mono">#{{ product.id }}</td>
                 <td>
-                  <div class="font-bold text-gray-900 group-hover:text-primary transition-colors">{{ product.name }}</div>
-                  <div class="text-sm text-gray-500 truncate max-w-xs" :title="product.description">{{ product.description || 'ไม่มีรายละเอียด' }}</div>
+                  <div class="flex items-center gap-3">
+                    <img
+                      v-if="product.image_url"
+                      :src="product.image_url"
+                      :alt="product.name"
+                      class="w-12 h-12 rounded-lg object-cover border border-gray-200 shrink-0"
+                    />
+                    <div v-else class="w-12 h-12 rounded-lg bg-gray-100 flex items-center justify-center text-xl shrink-0">🍲</div>
+                    <div>
+                      <div class="font-bold text-gray-900 group-hover:text-primary transition-colors">{{ product.name }}</div>
+                      <div class="text-sm text-gray-500 truncate max-w-xs" :title="product.description">{{ product.description || 'ไม่มีรายละเอียด' }}</div>
+                    </div>
+                  </div>
                 </td>
                 <td>
                   <span class="badge badge-ghost badge-sm">{{ product.category || 'ไม่ระบุ' }}</span>
@@ -110,6 +121,26 @@
             </div>
           </div>
 
+          <div class="form-control w-full">
+            <label class="label"><span class="label-text font-semibold">รูปภาพประกอบเมนู</span></label>
+            <div class="flex items-center gap-3 mb-2" v-if="formData.image_url">
+              <img :src="formData.image_url" alt="Preview" class="w-20 h-20 rounded-xl object-cover border border-gray-200" />
+              <button type="button" class="btn btn-xs btn-outline btn-error" @click="formData.image_url = ''">ลบรูป</button>
+            </div>
+            <input
+              v-model="formData.image_url"
+              type="text"
+              placeholder="ใส่ลิงก์รูปภาพ เช่น /images/menu/krapao-pork.jpg หรืออัปโหลดด้านล่าง"
+              class="input input-bordered input-sm w-full mb-2"
+            />
+            <input
+              type="file"
+              accept="image/*"
+              class="file-input file-input-bordered file-input-sm w-full"
+              @change="handleMenuImageUpload"
+            />
+          </div>
+
           <div class="modal-action mt-8">
             <button type="button" class="btn btn-ghost" @click="closeModal">ยกเลิก</button>
             <button type="submit" class="btn btn-primary px-8 shadow-md" :disabled="saving">
@@ -143,7 +174,8 @@ const initialForm = {
   description: '',
   price: '',
   category_id: null,
-  stock: 0
+  stock: 0,
+  image_url: ''
 };
 
 const formData = ref({ ...initialForm });
@@ -193,6 +225,27 @@ const closeModal = () => {
   formData.value = { ...initialForm };
 };
 
+const handleMenuImageUpload = (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxWidth = 600;
+      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      formData.value.image_url = canvas.toDataURL('image/jpeg', 0.8);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
 const saveProduct = async () => {
   saving.value = true;
   error.value = '';
@@ -202,7 +255,8 @@ const saveProduct = async () => {
       description: formData.value.description,
       price: parseFloat(formData.value.price),
       category_id: formData.value.category_id,
-      stock: formData.value.stock
+      stock: formData.value.stock,
+      image_url: formData.value.image_url || null
     };
 
     if (isEditing.value) {

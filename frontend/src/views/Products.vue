@@ -64,9 +64,17 @@
           :key="product.id" 
           class="card bg-base-100 shadow-sm hover:shadow-xl transition-all duration-300 group border border-base-200"
         >
-          <!-- Simulated Image Area with gradient placeholder -->
+          <!-- Product Image -->
           <figure class="h-48 bg-gradient-to-br from-primary/20 to-secondary/20 relative overflow-hidden">
-            <div class="absolute inset-0 flex items-center justify-center text-4xl opacity-50 group-hover:scale-110 transition-transform duration-500">
+            <img
+              v-if="product.image_url && !brokenImages[product.id]"
+              :src="product.image_url"
+              :alt="product.name"
+              class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              loading="lazy"
+              @error="brokenImages[product.id] = true"
+            />
+            <div v-else class="absolute inset-0 flex items-center justify-center text-4xl opacity-50 group-hover:scale-110 transition-transform duration-500">
               🍲
             </div>
             <!-- Category Badge -->
@@ -128,6 +136,7 @@ const error = ref(null);
 const searchQuery = ref('');
 const selectedCategory = ref(null);
 const showToast = ref(false);
+const brokenImages = ref({});
 
 const fetchProducts = async () => {
   loading.value = true;

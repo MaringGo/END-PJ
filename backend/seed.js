@@ -63,19 +63,29 @@ export async function seedDatabase(dbPool = pool) {
     }
 
     // Check and add products
-    const existingProducts = await dbPool.query('SELECT id, name FROM products');
+    const menuImages = {
+      'ข้าวกะเพราหมูสับไข่ดาว': '/images/menu/krapao-pork.jpg',
+      'ข้าวผัดต้มยำกุ้ง': '/images/menu/tomyum-fried-rice.jpg',
+      'ต้มข่าไก่': '/images/menu/tom-kha-gai.jpg',
+      'ผัดไทยกุ้งสด': '/images/menu/pad-thai.jpg',
+      'ชาไทยเย็น': '/images/menu/thai-tea.jpg',
+      'ชามะนาว': '/images/menu/lemon-tea.jpg',
+      'ข้าวเหนียวมะม่วง': '/images/menu/mango-sticky-rice.jpg'
+    };
+
+    const existingProducts = await dbPool.query('SELECT id, name, image_url FROM products');
     const prodMap = {};
     if (existingProducts.rows.length === 0) {
       const productQuery = `
-        INSERT INTO products (name, description, price, stock, category_id)
+        INSERT INTO products (name, description, price, stock, category_id, image_url)
         VALUES 
-          ('ข้าวกะเพราหมูสับไข่ดาว', 'หมูสับผัดกะเพรารสจัดจ้าน เสิร์ฟพร้อมข้าวสวยและไข่ดาว', 65.00, 100, $1),
-          ('ข้าวผัดต้มยำกุ้ง', 'ข้าวผัดเครื่องต้มยำพร้อมกุ้งตัวโตๆ', 85.00, 100, $1),
-          ('ต้มข่าไก่', 'ต้มข่าไก่กะทิเข้มข้น หอมกลิ่นสมุนไพร', 120.00, 100, $2),
-          ('ผัดไทยกุ้งสด', 'ผัดไทยเส้นจันท์เหนียวนุ่ม พร้อมกุ้งสด', 75.00, 100, $1),
-          ('ชาไทยเย็น', 'ชาไทยชงสด หวานมันกำลังดี', 45.00, 100, $3),
-          ('ชามะนาว', 'ชาดำเย็นผสมน้ำมะนาวคั้นสด', 45.00, 100, $3),
-          ('ข้าวเหนียวมะม่วง', 'ข้าวเหนียวมูนกะทิ เสิร์ฟพร้อมมะม่วงน้ำดอกไม้', 80.00, 100, $4)
+          ('ข้าวกะเพราหมูสับไข่ดาว', 'หมูสับผัดกะเพรารสจัดจ้าน เสิร์ฟพร้อมข้าวสวยและไข่ดาว', 65.00, 100, $1, '/images/menu/krapao-pork.jpg'),
+          ('ข้าวผัดต้มยำกุ้ง', 'ข้าวผัดเครื่องต้มยำพร้อมกุ้งตัวโตๆ', 85.00, 100, $1, '/images/menu/tomyum-fried-rice.jpg'),
+          ('ต้มข่าไก่', 'ต้มข่าไก่กะทิเข้มข้น หอมกลิ่นสมุนไพร', 120.00, 100, $2, '/images/menu/tom-kha-gai.jpg'),
+          ('ผัดไทยกุ้งสด', 'ผัดไทยเส้นจันท์เหนียวนุ่ม พร้อมกุ้งสด', 75.00, 100, $1, '/images/menu/pad-thai.jpg'),
+          ('ชาไทยเย็น', 'ชาไทยชงสด หวานมันกำลังดี', 45.00, 100, $3, '/images/menu/thai-tea.jpg'),
+          ('ชามะนาว', 'ชาดำเย็นผสมน้ำมะนาวคั้นสด', 45.00, 100, $3, '/images/menu/lemon-tea.jpg'),
+          ('ข้าวเหนียวมะม่วง', 'ข้าวเหนียวมูนกะทิ เสิร์ฟพร้อมมะม่วงน้ำดอกไม้', 80.00, 100, $4, '/images/menu/mango-sticky-rice.jpg')
         RETURNING id, name;
       `;
       const prodRes = await dbPool.query(productQuery, [
@@ -86,7 +96,12 @@ export async function seedDatabase(dbPool = pool) {
       ]);
       prodRes.rows.forEach(p => { prodMap[p.name] = p.id; });
     } else {
-      existingProducts.rows.forEach(p => { prodMap[p.name] = p.id; });
+      for (const p of existingProducts.rows) {
+        prodMap[p.name] = p.id;
+        if (!p.image_url && menuImages[p.name]) {
+          await dbPool.query('UPDATE products SET image_url = $1 WHERE id = $2', [menuImages[p.name], p.id]);
+        }
+      }
     }
 
     // Check and add raw materials into inventory (สต็อกวัตถุดิบ)

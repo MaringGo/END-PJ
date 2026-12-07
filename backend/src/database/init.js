@@ -34,9 +34,15 @@ export const initializeDatabase = async () => {
         price DECIMAL(10, 2) NOT NULL,
         stock INT DEFAULT 100,
         category_id INT REFERENCES categories(id),
+        image_url TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
+    `);
+
+    // Migration helper for products table: ensure image_url exists
+    await pool.query(`
+      ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url TEXT;
     `);
 
     // Create inventory table (วัตถุดิบในคลัง)
@@ -203,12 +209,17 @@ export const initializeDatabase = async () => {
 
     console.log('✅ Database tables initialized successfully');
 
-    // Auto-seed initial data if users or ingredients table is empty
+    // Auto-seed initial data if users, ingredients, or default menu images are missing
     try {
       const userCountRes = await pool.query('SELECT COUNT(*) FROM users');
       const ingCountRes = await pool.query('SELECT COUNT(*) FROM product_ingredients');
-      if (parseInt(userCountRes.rows[0].count, 10) === 0 || parseInt(ingCountRes.rows[0].count, 10) === 0) {
-        console.log('🌱 Auto-seeding initial users, products, raw materials, and recipes...');
+      const missingImgRes = await pool.query('SELECT COUNT(*) FROM products WHERE image_url IS NULL');
+      if (
+        parseInt(userCountRes.rows[0].count, 10) === 0 ||
+        parseInt(ingCountRes.rows[0].count, 10) === 0 ||
+        parseInt(missingImgRes.rows[0].count, 10) > 0
+      ) {
+        console.log('🌱 Auto-seeding initial users, products, menu images, raw materials, and recipes...');
         const { seedDatabase } = await import('../../seed.js');
         await seedDatabase(pool);
       }
