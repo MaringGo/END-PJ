@@ -7,7 +7,11 @@ const router = express.Router();
 
 const LATEST_PAYMENT_JOIN = `
   LEFT JOIN LATERAL (
-    SELECT p.payment_status AS payment_record_status, p.payment_method
+    SELECT p.payment_status AS payment_record_status,
+           p.payment_method,
+           p.slip_image,
+           p.slip_trans_ref,
+           (p.slip_image IS NOT NULL) AS has_slip
     FROM payments p
     WHERE p.order_id = o.id
     ORDER BY p.updated_at DESC, p.id DESC
@@ -21,12 +25,15 @@ router.get('/', authMiddleware, async (req, res) => {
     const isCustomer = req.user.role === 'customer';
     const whereClause = isCustomer ? 'WHERE o.user_id = $1' : '';
     const params = isCustomer ? [req.user.id] : [];
+    const slipSelect = isCustomer ? 'pay.has_slip,' : 'pay.has_slip, pay.slip_image, pay.slip_trans_ref,';
+    const slipGroupBy = isCustomer ? 'pay.has_slip' : 'pay.has_slip, pay.slip_image, pay.slip_trans_ref';
 
     const query = `
       SELECT 
         o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
         pay.payment_record_status,
         pay.payment_method,
+        ${slipSelect}
         COALESCE(
           json_agg(
             json_build_object(
@@ -43,7 +50,7 @@ router.get('/', authMiddleware, async (req, res) => {
       LEFT JOIN order_items oi ON o.id = oi.order_id
       LEFT JOIN products p ON oi.product_id = p.id
       ${whereClause}
-      GROUP BY o.id, pay.payment_record_status, pay.payment_method
+      GROUP BY o.id, pay.payment_record_status, pay.payment_method, ${slipGroupBy}
       ORDER BY o.created_at DESC
     `;
     const result = await pool.query(query, params);
@@ -60,7 +67,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
   try {
     let orderQuery = `
       SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
-             pay.payment_record_status, pay.payment_method
+             pay.payment_record_status, pay.payment_method, pay.has_slip
       FROM orders o
       ${LATEST_PAYMENT_JOIN}
       WHERE o.id = $1
@@ -100,7 +107,7 @@ router.get('/track/:orderCode', async (req, res) => {
   try {
     const orderQuery = `
       SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
-             pay.payment_record_status, pay.payment_method
+             pay.payment_record_status, pay.payment_method, pay.has_slip
       FROM orders o
       ${LATEST_PAYMENT_JOIN}
       WHERE o.order_code = $1

@@ -134,9 +134,23 @@ export const initializeDatabase = async () => {
         qr_code TEXT,
         amount DECIMAL(10, 2) NOT NULL,
         payment_status VARCHAR(50) DEFAULT 'pending',
+        slip_image TEXT,
+        slip_trans_ref VARCHAR(255),
+        slip_verified_data JSONB,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )
+    `);
+
+    // Migration helper for payments table: ensure slip columns & unique trans_ref index exist
+    await pool.query(`
+      ALTER TABLE payments
+        ADD COLUMN IF NOT EXISTS slip_image TEXT,
+        ADD COLUMN IF NOT EXISTS slip_trans_ref VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS slip_verified_data JSONB;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_slip_trans_ref
+        ON payments(slip_trans_ref)
+        WHERE slip_trans_ref IS NOT NULL;
     `);
 
     // Create order_queue table

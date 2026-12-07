@@ -245,6 +245,7 @@
                   >
                     <span>
                       {{ order.payment_method === 'cash' ? '🔔 ลูกค้าขอชำระเงินสดที่โต๊ะ' : '🔔 ลูกค้าแจ้งโอน PromptPay แล้ว (รอตรวจสอบ)' }}
+                      <span v-if="order.has_slip" class="badge badge-xs badge-neutral ml-1">📎 แนบสลิปแล้ว</span>
                     </span>
                   </div>
                   <button 
@@ -296,6 +297,16 @@
           <div class="text-4xl font-extrabold text-primary">
             ฿{{ Number(batchTable ? batchTable.total : (selectedOrder?.total_price || 0)).toFixed(2) }}
           </div>
+        </div>
+
+        <!-- Customer Attached Slip (if any) -->
+        <div v-if="!batchTable && selectedOrder?.slip_image" class="my-3 bg-base-200 p-3 rounded-2xl border border-base-300">
+          <div class="text-xs font-bold text-info mb-2">📎 สลิปโอนเงินที่ลูกค้าแนบมา:</div>
+          <img
+            :src="selectedOrder.slip_image"
+            alt="Customer Payment Slip"
+            class="max-h-64 rounded-xl mx-auto shadow-sm border border-base-300 object-contain"
+          />
         </div>
 
         <!-- Dynamic QR Code display for customer scanning -->

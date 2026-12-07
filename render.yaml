@@ -18,3 +18,11 @@ services:
         sync: false
       - key: PROMPTPAY_ID
         sync: false
+      - key: PROMPTPAY_ACCOUNT_NAME
+        sync: false
+      - key: SLIPOK_BRANCH_ID
+        sync: false
+      - key: SLIPOK_API_KEY
+        sync: false
+      - key: EASYSLIP_API_KEY
+        sync: false

@@ -6,11 +6,128 @@ import { authMiddleware, roleMiddleware } from '../middleware/auth.js';
 const router = express.Router();
 
 const getPromptPayId = () => process.env.PROMPTPAY_ID || '0812345678';
+const getAccountName = () => process.env.PROMPTPAY_ACCOUNT_NAME || 'ร้านอาหาร (กรุณาตั้งค่า PROMPTPAY_ACCOUNT_NAME)';
+
+const maskPromptPayId = (id) => {
+  const clean = String(id || '').replace(/\D/g, '');
+  if (clean.length === 10) {
+    return `${clean.slice(0, 3)}-xxx-${clean.slice(6)}`;
+  }
+  if (clean.length >= 8) {
+    return `${clean.slice(0, 3)}-xxxx-${clean.slice(-4)}`;
+  }
+  return id;
+};
+
+/**
+ * Optional automatic bank slip verification via SlipOK or EasySlip when API keys are configured.
+ */
+async function verifySlipWithProvider(slipImageDataUrl, expectedAmount) {
+  const slipokBranch = process.env.SLIPOK_BRANCH_ID;
+  const slipokKey = process.env.SLIPOK_API_KEY;
+  const easyslipKey = process.env.EASYSLIP_API_KEY;
+
+  if (!slipImageDataUrl) {
+    return { enabled: false };
+  }
+
+  // Provider 1: SlipOK (multipart/form-data with binary image)
+  if (slipokBranch && slipokKey) {
+    const matches = String(slipImageDataUrl).match(/^data:(image\/\w+);base64,(.+)$/);
+    if (!matches) {
+      return { enabled: true, valid: false, error: 'รูปแบบไฟล์รูปสลิปไม่ถูกต้อง' };
+    }
+    const mimeType = matches[1];
+    const buffer = Buffer.from(matches[2], 'base64');
+    const ext = mimeType.split('/')[1] || 'jpg';
+
+    const form = new FormData();
+    form.append('files', new Blob([buffer], { type: mimeType }), `slip.${ext}`);
+    form.append('log', 'true');
+    form.append('amount', String(Number(expectedAmount).toFixed(2)));
+
+    const resp = await fetch(`https://api.slipok.com/api/line/apikey/${slipokBranch}`, {
+      method: 'POST',
+      headers: { 'x-authorization': slipokKey },
+      body: form
+    });
+    const json = await resp.json();
+
+    if (!resp.ok || !json?.success || !json?.data?.success) {
+      return {
+        enabled: true,
+        valid: false,
+        error: json?.message || json?.data?.message || 'ไม่สามารถตรวจสอบสลิปผ่าน SlipOK ได้'
+      };
+    }
+
+    const slipData = json.data;
+    const paidAmount = parseFloat(slipData.amount || 0);
+    if (paidAmount + 0.01 < parseFloat(expectedAmount)) {
+      return {
+        enabled: true,
+        valid: false,
+        error: `ยอดโอนในสลิป (฿${paidAmount.toFixed(2)}) น้อยกว่ายอดบิล (฿${Number(expectedAmount).toFixed(2)})`
+      };
+    }
+
+    return {
+      enabled: true,
+      valid: true,
+      provider: 'slipok',
+      transRef: slipData.transRef,
+      amount: paidAmount,
+      raw: slipData
+    };
+  }
+
+  // Provider 2: EasySlip (JSON base64)
+  if (easyslipKey) {
+    const resp = await fetch('https://api.easyslip.com/v1/verify', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${easyslipKey}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ base64: slipImageDataUrl })
+    });
+    const json = await resp.json();
+
+    if (!resp.ok || json?.status !== 200 || !json?.data) {
+      return {
+        enabled: true,
+        valid: false,
+        error: json?.message || 'ไม่สามารถตรวจสอบสลิปผ่าน EasySlip ได้'
+      };
+    }
+
+    const slipData = json.data;
+    const paidAmount = parseFloat(slipData?.amount?.amount || 0);
+    if (paidAmount + 0.01 < parseFloat(expectedAmount)) {
+      return {
+        enabled: true,
+        valid: false,
+        error: `ยอดโอนในสลิป (฿${paidAmount.toFixed(2)}) น้อยกว่ายอดบิล (฿${Number(expectedAmount).toFixed(2)})`
+      };
+    }
+
+    return {
+      enabled: true,
+      valid: true,
+      provider: 'easyslip',
+      transRef: slipData.transRef,
+      amount: paidAmount,
+      raw: slipData
+    };
+  }
+
+  return { enabled: false };
+}
 
 /**
  * Settle a single order inside an active DB transaction, idempotently.
  */
-async function settleOrderInTransaction(client, orderId, paymentStatus, method) {
+async function settleOrderInTransaction(client, orderId, paymentStatus, method, extra = {}) {
   const orderRes = await client.query(
     'SELECT id, total_price, status, payment_status FROM orders WHERE id = $1 FOR UPDATE',
     [orderId]
@@ -41,19 +158,37 @@ async function settleOrderInTransaction(client, orderId, paymentStatus, method) 
     UPDATE payments
     SET payment_status = $2,
         payment_method = COALESCE($3, payment_method),
+        slip_image = COALESCE($4, slip_image),
+        slip_trans_ref = COALESCE($5, slip_trans_ref),
+        slip_verified_data = COALESCE($6, slip_verified_data),
         updated_at = CURRENT_TIMESTAMP
     WHERE id = (
       SELECT id FROM payments WHERE order_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1
     )
     RETURNING *
-  `, [orderId, paymentStatus, method]);
+  `, [
+    orderId,
+    paymentStatus,
+    method,
+    extra.slipImage || null,
+    extra.transRef || null,
+    extra.verifiedData ? JSON.stringify(extra.verifiedData) : null
+  ]);
 
   if (paymentResult.rows.length === 0) {
     paymentResult = await client.query(`
-      INSERT INTO payments (order_id, payment_method, amount, payment_status)
-      VALUES ($1, $2, $3, $4)
+      INSERT INTO payments (order_id, payment_method, amount, payment_status, slip_image, slip_trans_ref, slip_verified_data)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING *
-    `, [orderId, method, amount, paymentStatus]);
+    `, [
+      orderId,
+      method,
+      amount,
+      paymentStatus,
+      extra.slipImage || null,
+      extra.transRef || null,
+      extra.verifiedData ? JSON.stringify(extra.verifiedData) : null
+    ]);
   }
 
   if (paymentStatus === 'completed') {
@@ -81,6 +216,19 @@ async function settleOrderInTransaction(client, orderId, paymentStatus, method) 
     payment: paymentResult.rows[0]
   };
 }
+
+// Public payment configuration info (masked PromptPay ID & shop account name)
+router.get('/config', (req, res) => {
+  const promptpayId = getPromptPayId();
+  res.json({
+    promptpay_masked: maskPromptPayId(promptpayId),
+    account_name: getAccountName(),
+    is_default_demo: promptpayId === '0812345678',
+    auto_slip_verify_enabled: Boolean(
+      (process.env.SLIPOK_BRANCH_ID && process.env.SLIPOK_API_KEY) || process.env.EASYSLIP_API_KEY
+    )
+  });
+});
 
 // Get payment history (Staff/Manager/Admin) - declared before /:order_id
 router.get('/history/all', authMiddleware, roleMiddleware(['admin', 'manager', 'staff']), async (req, res) => {
@@ -180,7 +328,8 @@ router.get('/:order_id', async (req, res) => {
   const { order_id } = req.params;
   try {
     const query = `
-      SELECT id, order_id, payment_method, qr_code, amount, payment_status, created_at
+      SELECT id, order_id, payment_method, qr_code, amount, payment_status,
+             (slip_image IS NOT NULL) AS has_slip, slip_trans_ref, created_at
       FROM payments
       WHERE order_id = $1
       ORDER BY created_at DESC
@@ -221,18 +370,12 @@ router.post('/create/:order_id', async (req, res) => {
 
     if (existingPayment.rows.length > 0 && existingPayment.rows[0].payment_status !== 'completed') {
       const existing = existingPayment.rows[0];
-      if (existing.qr_code && parseFloat(existing.amount) === amount) {
-        return res.status(200).json({
-          message: 'QR code fetched successfully',
-          payment: existing
-        });
-      }
       const updated = await pool.query(
         `UPDATE payments SET qr_code = $2, amount = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING *`,
         [existing.id, payload, amount]
       );
       return res.status(200).json({
-        message: 'QR code updated successfully',
+        message: 'QR code ready',
         payment: updated.rows[0]
       });
     }
@@ -254,10 +397,10 @@ router.post('/create/:order_id', async (req, res) => {
   }
 });
 
-// Customer notifies staff of payment / requests bill check (does NOT mark order paid)
+// Customer notifies staff of payment / attaches slip image (auto-verifies if Slip API key is configured)
 router.post('/:order_id/notify', async (req, res) => {
   const { order_id } = req.params;
-  const { payment_method } = req.body;
+  const { payment_method, slip_image } = req.body;
   const method = payment_method === 'cash' ? 'cash' : 'promptpay';
 
   try {
@@ -278,6 +421,54 @@ router.post('/:order_id/notify', async (req, res) => {
     }
 
     const amount = parseFloat(order.total_price);
+
+    // If customer uploaded a slip and Slip API key is configured, verify automatically
+    if (method === 'promptpay' && slip_image) {
+      const verification = await verifySlipWithProvider(slip_image, amount);
+      if (verification.enabled) {
+        if (!verification.valid) {
+          return res.status(400).json({ error: verification.error });
+        }
+
+        // Check duplicate transRef before settling
+        if (verification.transRef) {
+          const dupCheck = await pool.query(
+            'SELECT order_id FROM payments WHERE slip_trans_ref = $1 AND order_id != $2 LIMIT 1',
+            [verification.transRef, order_id]
+          );
+          if (dupCheck.rows.length > 0) {
+            return res.status(400).json({ error: 'สลิปนี้ถูกใช้งานไปแล้ว กรุณาใช้สลิปการโอนใหม่' });
+          }
+        }
+
+        const client = await pool.connect();
+        try {
+          await client.query('BEGIN');
+          const outcome = await settleOrderInTransaction(client, order_id, 'completed', 'promptpay', {
+            slipImage: slip_image,
+            transRef: verification.transRef,
+            verifiedData: verification.raw
+          });
+          await client.query('COMMIT');
+
+          return res.json({
+            message: 'ตรวจสลิปอัตโนมัติสำเร็จ ปิดบิลเรียบร้อยแล้ว',
+            auto_verified: true,
+            payment: outcome.payment
+          });
+        } catch (err) {
+          await client.query('ROLLBACK');
+          if (err.code === '23505') {
+            return res.status(400).json({ error: 'สลิปนี้ถูกใช้งานไปแล้ว กรุณาใช้สลิปการโอนใหม่' });
+          }
+          throw err;
+        } finally {
+          client.release();
+        }
+      }
+    }
+
+    // Standard flow (no Slip API key or Cash payment): save slip image (if any) & wait for staff verification
     const qrPayload = method === 'promptpay' ? generatePayload(getPromptPayId(), { amount }) : null;
 
     let paymentRes = await pool.query(`
@@ -285,23 +476,25 @@ router.post('/:order_id/notify', async (req, res) => {
       SET payment_status = 'awaiting_verification',
           payment_method = $2,
           qr_code = COALESCE(qr_code, $3),
+          slip_image = COALESCE($4, slip_image),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = (
         SELECT id FROM payments WHERE order_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1
       )
       RETURNING *
-    `, [order_id, method, qrPayload]);
+    `, [order_id, method, qrPayload, slip_image || null]);
 
     if (paymentRes.rows.length === 0) {
       paymentRes = await pool.query(`
-        INSERT INTO payments (order_id, payment_method, qr_code, amount, payment_status)
-        VALUES ($1, $2, $3, $4, 'awaiting_verification')
+        INSERT INTO payments (order_id, payment_method, qr_code, amount, payment_status, slip_image)
+        VALUES ($1, $2, $3, $4, 'awaiting_verification', $5)
         RETURNING *
-      `, [order_id, method, qrPayload, amount]);
+      `, [order_id, method, qrPayload, amount, slip_image || null]);
     }
 
     res.json({
       message: 'Payment notification sent to staff for verification',
+      auto_verified: false,
       payment: paymentRes.rows[0]
     });
   } catch (error) {

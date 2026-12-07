@@ -347,6 +347,14 @@ async function runTests() {
       }
     });
 
+    await test('Step 6a-0: Get public payment config (/api/payments/config)', async () => {
+      const res = await fetch(`${BASE_URL}/api/payments/config`);
+      const data = await res.json();
+      if (res.status !== 200 || !data.promptpay_masked || data.auto_slip_verify_enabled === undefined) {
+        throw new Error(`Payment config failed: ${JSON.stringify(data)}`);
+      }
+    });
+
     await test('Step 6a: Generate PromptPay QR after meal for payment', async () => {
       const res = await fetch(`${BASE_URL}/api/payments/create/${dineInOrder.id}`, {
         method: 'POST'
@@ -360,11 +368,12 @@ async function runTests() {
       }
     });
 
-    await test('Step 6b: Customer notifies payment (sets awaiting_verification without closing order)', async () => {
+    await test('Step 6b: Customer notifies payment with slip image (sets awaiting_verification without closing order)', async () => {
+      const sampleSlip = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
       const res = await fetch(`${BASE_URL}/api/payments/${dineInOrder.id}/notify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payment_method: 'promptpay' })
+        body: JSON.stringify({ payment_method: 'promptpay', slip_image: sampleSlip })
       });
       const data = await res.json();
       if (res.status !== 200 || data.payment.payment_status !== 'awaiting_verification') {
@@ -372,8 +381,8 @@ async function runTests() {
       }
       const trackRes = await fetch(`${BASE_URL}/api/orders/track/${dineInOrder.order_code}`);
       const tracked = await trackRes.json();
-      if (tracked.payment_status !== 'unpaid' || tracked.payment_record_status !== 'awaiting_verification') {
-        throw new Error(`Order should still be unpaid awaiting verification: ${JSON.stringify(tracked)}`);
+      if (tracked.payment_status !== 'unpaid' || tracked.payment_record_status !== 'awaiting_verification' || !tracked.has_slip) {
+        throw new Error(`Order should still be unpaid awaiting verification with has_slip=true: ${JSON.stringify(tracked)}`);
       }
     });
 

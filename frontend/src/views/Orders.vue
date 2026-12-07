@@ -175,13 +175,40 @@
           <PromptPayQr :payload="qrPayload" :amount="selectedOrder?.total_price" />
         </div>
 
-        <p class="font-extrabold text-3xl text-primary my-3">
+        <div v-if="paymentConfig" class="text-xs text-base-content/70 bg-base-200/70 rounded-xl p-2.5 mb-2">
+          <div>บัญชีรับเงิน: <strong class="text-base-content">{{ paymentConfig.account_name }}</strong></div>
+          <div>PromptPay: <span class="font-mono font-semibold">{{ paymentConfig.promptpay_masked }}</span></div>
+        </div>
+
+        <p class="font-extrabold text-3xl text-primary my-2">
           ฿{{ Number(selectedOrder?.total_price || 0).toFixed(2) }}
         </p>
 
-        <p class="text-xs text-base-content/60 mb-5">
-          QR นี้ระบุยอดเงินอัตโนมัติแล้ว เมื่อสแกนโอนเสร็จให้กดปุ่มแจ้งพนักงานด้านล่างเพื่อตรวจสอบและปิดบิล
-        </p>
+        <!-- Slip Upload Box -->
+        <div class="bg-base-200/60 border border-base-300 rounded-xl p-3 text-left mb-4">
+          <label class="label py-1">
+            <span class="label-text text-xs font-bold">
+              📎 แนบรูปสลิปโอนเงิน {{ paymentConfig?.auto_slip_verify_enabled ? '(ตรวจสลิปและปิดบิลอัตโนมัติ)' : '(ส่งให้พนักงานตรวจสอบ)' }}
+            </span>
+          </label>
+          <input
+            ref="slipFileInput"
+            type="file"
+            accept="image/*"
+            class="file-input file-input-bordered file-input-sm w-full"
+            @change="handleSlipSelect"
+          />
+          <div v-if="slipPreview" class="mt-3 relative inline-block">
+            <img :src="slipPreview" alt="Slip Preview" class="max-h-40 rounded-lg border border-base-300 shadow-sm" />
+            <button
+              type="button"
+              class="btn btn-xs btn-circle btn-error absolute -top-2 -right-2"
+              @click="clearSlip"
+              title="ลบรูปสลิป"
+            >✕</button>
+          </div>
+          <p v-if="payError" class="text-xs text-error font-semibold mt-2">{{ payError }}</p>
+        </div>
 
         <div class="modal-action flex-col gap-2 mt-0">
           <button 
@@ -190,7 +217,7 @@
             :disabled="isPaying"
           >
             <span v-if="isPaying" class="loading loading-spinner loading-sm"></span>
-            🔔 แจ้งพนักงานว่าโอน PromptPay แล้ว
+            {{ slipPreview ? '📤 ส่งสลิป & ยืนยันการโอน (PromptPay)' : '🔔 แจ้งพนักงานว่าโอน PromptPay แล้ว' }}
           </button>
           <button 
             class="btn btn-outline btn-success w-full"
@@ -224,6 +251,10 @@ const error = ref(null);
 const searchQuery = ref('');
 const selectedOrder = ref(null);
 const qrPayload = ref('');
+const paymentConfig = ref(null);
+const slipPreview = ref('');
+const slipFileInput = ref(null);
+const payError = ref('');
 const isPaying = ref(false);
 let pollingInterval = null;
 
@@ -316,9 +347,52 @@ const getStepClass = (status, stepIndex) => {
   return stepIndex <= currentStep ? 'step-primary font-bold' : '';
 };
 
+const fetchPaymentConfig = async () => {
+  try {
+    const res = await api.get('/payments/config');
+    paymentConfig.value = res.data;
+  } catch (err) {
+    console.warn('Could not load payment config:', err);
+  }
+};
+
+const clearSlip = () => {
+  slipPreview.value = '';
+  payError.value = '';
+  if (slipFileInput.value) {
+    slipFileInput.value.value = '';
+  }
+};
+
+const handleSlipSelect = (event) => {
+  const file = event.target.files?.[0];
+  payError.value = '';
+  if (!file) {
+    slipPreview.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxWidth = 800;
+      const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      slipPreview.value = canvas.toDataURL('image/jpeg', 0.8);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
 const openCustomerPayModal = async (order) => {
   selectedOrder.value = order;
   qrPayload.value = '';
+  clearSlip();
   try {
     const res = await api.post(`/payments/create/${order.id}`);
     qrPayload.value = res.data?.payment?.qr_code || '';
@@ -332,31 +406,39 @@ const closeCustomerPayModal = () => {
   document.getElementById('customer_pay_modal').close();
   selectedOrder.value = null;
   qrPayload.value = '';
+  clearSlip();
 };
 
 const notifyCustomerPayment = async (method) => {
   if (!selectedOrder.value) return;
   isPaying.value = true;
+  payError.value = '';
   try {
-    await api.post(`/payments/${selectedOrder.value.id}/notify`, {
-      payment_method: method
+    const res = await api.post(`/payments/${selectedOrder.value.id}/notify`, {
+      payment_method: method,
+      slip_image: method === 'promptpay' ? (slipPreview.value || null) : null
     });
     closeCustomerPayModal();
     await fetchOrders();
-    alert(
-      method === 'cash'
-        ? 'แจ้งขอชำระด้วยเงินสดเรียบร้อยแล้ว พนักงานจะมาเก็บเงินที่โต๊ะ/เคาน์เตอร์ครับ/ค่ะ'
-        : 'แจ้งโอนเงินเรียบร้อยแล้ว! กรุณารอพนักงานตรวจสอบยอดและปิดบิลสักครู่ครับ/ค่ะ'
-    );
+    if (res.data?.auto_verified) {
+      alert('✅ ตรวจสลิปอัตโนมัติสำเร็จ! ชำระเงินและปิดบิลเรียบร้อยแล้ว ขอบคุณที่ใช้บริการครับ/ค่ะ');
+    } else {
+      alert(
+        method === 'cash'
+          ? 'แจ้งขอชำระด้วยเงินสดเรียบร้อยแล้ว พนักงานจะมาเก็บเงินที่โต๊ะ/เคาน์เตอร์ครับ/ค่ะ'
+          : 'ส่งข้อมูลแจ้งโอนเรียบร้อยแล้ว! กรุณารอพนักงานตรวจสอบยอดและปิดบิลสักครู่ครับ/ค่ะ'
+      );
+    }
   } catch (err) {
     console.error('Payment notification failed:', err);
-    alert('ไม่สามารถส่งแจ้งเตือนชำระเงินได้');
+    payError.value = err.response?.data?.error || 'ไม่สามารถส่งแจ้งเตือนชำระเงินได้';
   } finally {
     isPaying.value = false;
   }
 };
 
 onMounted(() => {
+  fetchPaymentConfig();
   fetchOrders();
   pollingInterval = setInterval(fetchOrders, 15000); // refresh every 15s
 });
