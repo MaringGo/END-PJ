@@ -23,6 +23,8 @@ services:
       dockerfile: ../docker/Dockerfile.backend
     ports:
       - "5000:5000"
+    env_file:
+      - ./backend/.env
     environment:
       DB_USER: postgres
       DB_PASSWORD: postgres
