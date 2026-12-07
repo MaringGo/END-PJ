@@ -61,6 +61,9 @@
     <main class="pb-12">
       <router-view />
     </main>
+
+    <!-- Floating AI Assistant Chat -->
+    <AiChatWidget />
   </div>
 </template>
 
@@ -69,6 +72,7 @@ import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from './stores/auth';
 import { useCartStore } from './stores/cart';
+import AiChatWidget from './components/AiChatWidget.vue';
 
 const authStore = useAuthStore();
 const cartStore = useCartStore();

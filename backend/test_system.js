@@ -13,6 +13,7 @@ import orderRoutes from './src/routes/orders.js';
 import paymentRoutes from './src/routes/payments.js';
 import inventoryRoutes from './src/routes/inventory.js';
 import reportRoutes from './src/routes/reports.js';
+import aiRoutes from './src/routes/ai.js';
 import { authMiddleware } from './src/middleware/auth.js';
 import { initializeDatabase } from './src/database/init.js';
 import { seedDatabase } from './seed.js';
@@ -27,6 +28,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/inventory', authMiddleware, inventoryRoutes);
 app.use('/api/reports', authMiddleware, reportRoutes);
+app.use('/api/ai', aiRoutes);
 app.get('/health', (req, res) => res.json({ status: 'Backend is running' }));
 
 const TEST_PORT = 5055;
@@ -554,6 +556,49 @@ async function runTests() {
       });
       if (res.status !== 403) {
         throw new Error(`Expected 403 Forbidden, got ${res.status}`);
+      }
+    });
+
+    // 10. AI Assistant Chat (/api/ai/chat)
+    await test('AI Chat recommends drinks to guest customer', async () => {
+      const res = await fetch(`${BASE_URL}/api/ai/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'แนะนำเมนูเครื่องดื่มหน่อย' })
+      });
+      const data = await res.json();
+      if (res.status !== 200 || !data.reply || !Array.isArray(data.recommended_products) || data.recommended_products.length === 0) {
+        throw new Error(`AI drink recommendation failed: ${JSON.stringify(data)}`);
+      }
+    });
+
+    await test('AI Chat protects revenue data from customer role', async () => {
+      const res = await fetch(`${BASE_URL}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${customerToken}`
+        },
+        body: JSON.stringify({ message: 'รายรับวันนี้เท่าไหร่' })
+      });
+      const data = await res.json();
+      if (res.status !== 200 || !data.reply.includes('สงวนสิทธิ์')) {
+        throw new Error(`AI RBAC leak check failed: ${JSON.stringify(data)}`);
+      }
+    });
+
+    await test('AI Chat provides today revenue summary to Admin', async () => {
+      const res = await fetch(`${BASE_URL}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${adminToken}`
+        },
+        body: JSON.stringify({ message: 'รายรับวันนี้เท่าไหร่' })
+      });
+      const data = await res.json();
+      if (res.status !== 200 || !data.reply.includes('สรุปรายรับวันนี้')) {
+        throw new Error(`AI admin revenue failed: ${JSON.stringify(data)}`);
       }
     });
 

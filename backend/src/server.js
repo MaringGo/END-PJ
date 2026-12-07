@@ -8,6 +8,7 @@ import orderRoutes from './routes/orders.js';
 import paymentRoutes from './routes/payments.js';
 import inventoryRoutes from './routes/inventory.js';
 import reportRoutes from './routes/reports.js';
+import aiRoutes from './routes/ai.js';
 import { authMiddleware } from './middleware/auth.js';
 
 dotenv.config();
@@ -57,6 +58,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/inventory', authMiddleware, inventoryRoutes);
 app.use('/api/reports', authMiddleware, reportRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Health check (also pings DB to keep Render & Supabase awake)
 app.get('/health', async (req, res) => {
