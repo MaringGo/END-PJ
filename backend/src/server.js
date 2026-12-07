@@ -16,7 +16,17 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
-app.use(cors());
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim()).filter(Boolean)
+  : null;
+
+app.use(
+  cors(
+    allowedOrigins && allowedOrigins.length > 0 && !allowedOrigins.includes('*')
+      ? { origin: allowedOrigins, credentials: true }
+      : undefined
+  )
+);
 app.use(express.json());
 
 // Database connection pool (Supports Local PostgreSQL and Supabase / Cloud Postgres)
@@ -48,9 +58,14 @@ app.use('/api/payments', paymentRoutes);
 app.use('/api/inventory', authMiddleware, inventoryRoutes);
 app.use('/api/reports', authMiddleware, reportRoutes);
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ status: 'Backend is running' });
+// Health check (also pings DB to keep Render & Supabase awake)
+app.get('/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'Backend is running', database: 'connected' });
+  } catch (err) {
+    res.status(503).json({ status: 'Backend is running', database: 'disconnected', error: err.message });
+  }
 });
 
 // Error handling middleware
