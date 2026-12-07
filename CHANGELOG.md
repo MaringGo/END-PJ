@@ -141,6 +141,16 @@
 - **`frontend/src/views/Dashboard.vue`**:
   - แสดงสรุปรายรับวันนี้แยกตามช่องทางชำระเงิน (PromptPay vs เงินสด), ยอดรอเช็คบิลวันนี้ และปุ่มลิงก์ไปยังหน้ารายงานรายวัน
 
+#### 📄 อัปเกรดความปลอดภัยและฟีเจอร์ระบบชำระเงิน (`payments.js`, `orders.js`, `PromptPayQr.vue`, `Orders.vue`, `Kitchen.vue`)
+- **แยกสิทธิ์การยืนยันชำระเงิน & แจ้งโอนของลูกค้า**:
+  - เพิ่ม `POST /api/payments/:order_id/notify` ให้ลูกค้ากดแจ้งโอน PromptPay หรือขอชำระเงินสด (`awaiting_verification`) โดยยังไม่ปิดบิลเอง
+  - ล็อกสิทธิ์ `PUT /api/payments/:order_id/verify` และ `PUT /api/orders/:id/status` ให้เฉพาะพนักงาน/ผู้ดูแล (`admin`, `manager`, `staff`) พร้อมระบบ Idempotency ป้องกันบันทึกซ้ำใน `payment_history`
+- **Dynamic PromptPay QR Code (`PromptPayQr.vue`)**:
+  - สร้าง QR Code ล็อกยอดเงินสุทธิอัตโนมัติจาก `payment.qr_code` (รองรับตัวแปร `PROMPTPAY_ID` ใน Backend)
+- **เปิดชำระเงินหลังเสิร์ฟสำเร็จ & รวมบิลตามโต๊ะ**:
+  - หน้า [Orders.vue](frontend/src/views/Orders.vue) เปิดปุ่มชำระเงินเฉพาะเมื่อสถานะถึง `served`
+  - หน้า [Kitchen.vue](frontend/src/views/Kitchen.vue) แสดงแจ้งเตือนเมื่อลูกค้าแจ้งโอน และมีฟีเจอร์ **"เช็คบิลรวมทั้งโต๊ะ"** (`/api/payments/batch/create` และ `/api/payments/batch/verify`)
+
 ---
 
 ## 📊 ผังความสัมพันธ์ฐานข้อมูล (Database Schema)

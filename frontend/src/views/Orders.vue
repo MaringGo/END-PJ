@@ -100,25 +100,51 @@
               </ul>
             </div>
 
-            <!-- Payment Action Box: When served and unpaid -->
-            <div v-if="order.payment_status !== 'paid' && order.status !== 'cancelled'" class="bg-base-200/60 p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-4">
-              <div>
-                <p class="font-bold text-base">
-                  {{ order.status === 'served' ? '🍽️ ทานอาหารเสร็จแล้ว? ชำระเงินได้ทันที' : '💳 การชำระเงิน (ชำระหลังรับประทานเสร็จ)' }}
-                </p>
-                <p class="text-xs text-base-content/70">
-                  สแกนชำระผ่าน PromptPay QR Code ยอด ฿{{ Number(order.total_price).toFixed(2) }}
-                </p>
+            <!-- Payment Action Box: Only allow paying after food is served -->
+            <div v-if="order.payment_status !== 'paid' && order.status !== 'cancelled'">
+              <!-- Pre-served info banner (steps 1-4) -->
+              <div v-if="order.status !== 'served'" class="bg-base-200/60 p-4 rounded-2xl flex items-center gap-3">
+                <span class="text-2xl">🕒</span>
+                <div>
+                  <p class="font-bold text-sm">รอรับประทานอาหารให้เสร็จก่อนชำระเงิน</p>
+                  <p class="text-xs text-base-content/70">เมื่อพนักงานเสิร์ฟอาหารครบแล้ว ปุ่มสแกนชำระเงิน PromptPay จะเปิดให้ใช้งานที่นี่</p>
+                </div>
               </div>
 
-              <!-- Button to pay -->
-              <button 
-                class="btn btn-primary w-full sm:w-auto px-6 shadow-md"
-                :class="{'animate-pulse': order.status === 'served'}"
-                @click="openCustomerPayModal(order)"
+              <!-- Awaiting staff verification banner -->
+              <div
+                v-else-if="order.payment_record_status === 'awaiting_verification'"
+                class="alert alert-info shadow-sm flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
               >
-                💳 สแกนชำระเงินตอนนี้
-              </button>
+                <div>
+                  <p class="font-bold text-sm">
+                    ⏳ แจ้งชำระเงินแล้ว ({{ order.payment_method === 'cash' ? 'เงินสด' : 'PromptPay' }})
+                  </p>
+                  <p class="text-xs opacity-90">กรุณารอพนักงานตรวจสอบยอดและปิดบิลสักครู่ (อัปเดตอัตโนมัติ)</p>
+                </div>
+                <button class="btn btn-sm btn-outline" @click="openCustomerPayModal(order)">
+                  ดู QR / เปลี่ยนวิธีชำระ
+                </button>
+              </div>
+
+              <!-- Served & ready to pay -->
+              <div v-else class="bg-primary/10 border border-primary/25 p-4 rounded-2xl flex flex-col sm:flex-row justify-between items-center gap-4">
+                <div>
+                  <p class="font-bold text-base text-primary">
+                    🍽️ เสิร์ฟสำเร็จแล้ว — พร้อมชำระเงิน
+                  </p>
+                  <p class="text-xs text-base-content/70">
+                    สแกนจ่าย PromptPay (ล็อกยอด ฿{{ Number(order.total_price).toFixed(2) }} อัตโนมัติ) หรือแจ้งชำระเงินสด
+                  </p>
+                </div>
+
+                <button 
+                  class="btn btn-primary w-full sm:w-auto px-6 shadow-md animate-pulse"
+                  @click="openCustomerPayModal(order)"
+                >
+                  💳 สแกนชำระเงิน / เรียกเช็คบิล
+                </button>
+              </div>
             </div>
 
             <!-- Paid Confirmation Banner -->
@@ -132,7 +158,7 @@
       </div>
     </div>
 
-    <!-- Customer Payment Modal (PromptPay QR) -->
+    <!-- Customer Payment Modal (Dynamic PromptPay QR) -->
     <dialog id="customer_pay_modal" class="modal">
       <div class="modal-box text-center max-w-md">
         <form method="dialog">
@@ -144,27 +170,34 @@
           {{ selectedOrder?.table_no }} • {{ selectedOrder?.order_code }}
         </p>
 
-        <!-- QR Display -->
-        <div class="bg-white p-4 rounded-2xl border-4 border-primary inline-block shadow-md my-2">
-          <img src="/qr-payment.png" alt="PromptPay QR Code" class="w-48 object-contain mx-auto" />
+        <!-- Dynamic QR Display -->
+        <div class="my-2">
+          <PromptPayQr :payload="qrPayload" :amount="selectedOrder?.total_price" />
         </div>
 
-        <p class="font-extrabold text-3xl text-primary my-4">
+        <p class="font-extrabold text-3xl text-primary my-3">
           ฿{{ Number(selectedOrder?.total_price || 0).toFixed(2) }}
         </p>
 
-        <p class="text-xs text-base-content/60 mb-6">
-          สแกนผ่านแอปธนาคารใดก็ได้ แล้วกดปุ่ม "ฉันชำระเงินเรียบร้อยแล้ว" ด้านล่าง
+        <p class="text-xs text-base-content/60 mb-5">
+          QR นี้ระบุยอดเงินอัตโนมัติแล้ว เมื่อสแกนโอนเสร็จให้กดปุ่มแจ้งพนักงานด้านล่างเพื่อตรวจสอบและปิดบิล
         </p>
 
-        <div class="modal-action flex-col gap-2">
+        <div class="modal-action flex-col gap-2 mt-0">
           <button 
             class="btn btn-primary w-full shadow-md text-base"
-            @click="confirmCustomerPayment"
+            @click="notifyCustomerPayment('promptpay')"
             :disabled="isPaying"
           >
-            <span v-if="isPaying" class="loading loading-spinner"></span>
-            ✓ ฉันชำระเงินเรียบร้อยแล้ว
+            <span v-if="isPaying" class="loading loading-spinner loading-sm"></span>
+            🔔 แจ้งพนักงานว่าโอน PromptPay แล้ว
+          </button>
+          <button 
+            class="btn btn-outline btn-success w-full"
+            @click="notifyCustomerPayment('cash')"
+            :disabled="isPaying"
+          >
+            💵 ขอชำระด้วยเงินสดที่โต๊ะ / เคาน์เตอร์
           </button>
           <button class="btn btn-ghost w-full" @click="closeCustomerPayModal">
             ไว้ชำระภายหลัง
@@ -182,6 +215,7 @@
 import { ref, onMounted, onUnmounted } from 'vue';
 import api from '../api/axios';
 import { useAuthStore } from '../stores/auth';
+import PromptPayQr from '../components/PromptPayQr.vue';
 
 const authStore = useAuthStore();
 const orders = ref([]);
@@ -189,6 +223,7 @@ const loading = ref(false);
 const error = ref(null);
 const searchQuery = ref('');
 const selectedOrder = ref(null);
+const qrPayload = ref('');
 const isPaying = ref(false);
 let pollingInterval = null;
 
@@ -283,8 +318,10 @@ const getStepClass = (status, stepIndex) => {
 
 const openCustomerPayModal = async (order) => {
   selectedOrder.value = order;
+  qrPayload.value = '';
   try {
-    await api.post(`/payments/create/${order.id}`);
+    const res = await api.post(`/payments/create/${order.id}`);
+    qrPayload.value = res.data?.payment?.qr_code || '';
   } catch (err) {
     console.warn('Payment prep:', err);
   }
@@ -294,22 +331,26 @@ const openCustomerPayModal = async (order) => {
 const closeCustomerPayModal = () => {
   document.getElementById('customer_pay_modal').close();
   selectedOrder.value = null;
+  qrPayload.value = '';
 };
 
-const confirmCustomerPayment = async () => {
+const notifyCustomerPayment = async (method) => {
   if (!selectedOrder.value) return;
   isPaying.value = true;
   try {
-    await api.put(`/payments/${selectedOrder.value.id}/verify`, {
-      payment_status: 'completed',
-      payment_method: 'promptpay'
+    await api.post(`/payments/${selectedOrder.value.id}/notify`, {
+      payment_method: method
     });
     closeCustomerPayModal();
     await fetchOrders();
-    alert('บันทึกการชำระเงินสำเร็จ ขอบคุณสำหรับมื้ออาหารครับ/ค่ะ!');
+    alert(
+      method === 'cash'
+        ? 'แจ้งขอชำระด้วยเงินสดเรียบร้อยแล้ว พนักงานจะมาเก็บเงินที่โต๊ะ/เคาน์เตอร์ครับ/ค่ะ'
+        : 'แจ้งโอนเงินเรียบร้อยแล้ว! กรุณารอพนักงานตรวจสอบยอดและปิดบิลสักครู่ครับ/ค่ะ'
+    );
   } catch (err) {
-    console.error('Payment verification failed:', err);
-    alert('ไม่สามารถยืนยันการชำระเงินได้');
+    console.error('Payment notification failed:', err);
+    alert('ไม่สามารถส่งแจ้งเตือนชำระเงินได้');
   } finally {
     isPaying.value = false;
   }

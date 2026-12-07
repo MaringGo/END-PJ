@@ -360,15 +360,63 @@ async function runTests() {
       }
     });
 
-    await test('Step 6b: Payment verified (served -> completed, unpaid -> paid)', async () => {
+    await test('Step 6b: Customer notifies payment (sets awaiting_verification without closing order)', async () => {
+      const res = await fetch(`${BASE_URL}/api/payments/${dineInOrder.id}/notify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payment_method: 'promptpay' })
+      });
+      const data = await res.json();
+      if (res.status !== 200 || data.payment.payment_status !== 'awaiting_verification') {
+        throw new Error(`Notify payment failed: ${JSON.stringify(data)}`);
+      }
+      const trackRes = await fetch(`${BASE_URL}/api/orders/track/${dineInOrder.order_code}`);
+      const tracked = await trackRes.json();
+      if (tracked.payment_status !== 'unpaid' || tracked.payment_record_status !== 'awaiting_verification') {
+        throw new Error(`Order should still be unpaid awaiting verification: ${JSON.stringify(tracked)}`);
+      }
+    });
+
+    await test('Step 6c: Customer cannot directly verify payment (Rejected 403 Forbidden)', async () => {
       const res = await fetch(`${BASE_URL}/api/payments/${dineInOrder.id}/verify`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${customerToken}`
+        },
+        body: JSON.stringify({ payment_status: 'completed', payment_method: 'promptpay' })
+      });
+      if (res.status !== 403) {
+        throw new Error(`Expected 403 Forbidden for customer verify, got ${res.status}`);
+      }
+    });
+
+    await test('Step 6d: Staff verifies payment (served -> completed, unpaid -> paid)', async () => {
+      const res = await fetch(`${BASE_URL}/api/payments/${dineInOrder.id}/verify`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${staffToken}`
+        },
         body: JSON.stringify({ payment_status: 'completed', payment_method: 'promptpay' })
       });
       const data = await res.json();
       if (res.status !== 200 || data.payment.payment_status !== 'completed') {
         throw new Error(`Payment verify failed: ${JSON.stringify(data)}`);
+      }
+
+      // Verify idempotency: second verify call should report already_paid: true
+      const dupRes = await fetch(`${BASE_URL}/api/payments/${dineInOrder.id}/verify`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${staffToken}`
+        },
+        body: JSON.stringify({ payment_status: 'completed', payment_method: 'promptpay' })
+      });
+      const dupData = await dupRes.json();
+      if (dupRes.status !== 200 || dupData.already_paid !== true) {
+        throw new Error(`Expected idempotent already_paid=true, got: ${JSON.stringify(dupData)}`);
       }
 
       // Verify order is now completed and paid
@@ -379,6 +427,49 @@ async function runTests() {
       }
       if (updatedOrder.payment_status !== 'paid') {
         throw new Error(`Expected payment_status 'paid', got '${updatedOrder.payment_status}'`);
+      }
+    });
+
+    await test('Step 6e: Table Bill Consolidation (batch create QR + batch verify 2 orders)', async () => {
+      const o1Res = await fetch(`${BASE_URL}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table_no: 'โต๊ะ 8', items: [{ product_id: sampleProducts[0].id, quantity: 1 }] })
+      });
+      const o2Res = await fetch(`${BASE_URL}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ table_no: 'โต๊ะ 8', items: [{ product_id: sampleProducts[1].id, quantity: 1 }] })
+      });
+      const o1 = (await o1Res.json()).order;
+      const o2 = (await o2Res.json()).order;
+      const orderIds = [o1.id, o2.id];
+
+      const qrRes = await fetch(`${BASE_URL}/api/payments/batch/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${staffToken}`
+        },
+        body: JSON.stringify({ order_ids: orderIds })
+      });
+      const qrData = await qrRes.json();
+      const expectedTotal = parseFloat(o1.total_price) + parseFloat(o2.total_price);
+      if (qrRes.status !== 200 || !qrData.qr_code?.startsWith('000201') || Math.abs(qrData.total_amount - expectedTotal) > 0.01) {
+        throw new Error(`Batch QR failed: ${JSON.stringify(qrData)}`);
+      }
+
+      const verifyRes = await fetch(`${BASE_URL}/api/payments/batch/verify`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${staffToken}`
+        },
+        body: JSON.stringify({ order_ids: orderIds, payment_method: 'cash' })
+      });
+      const verifyData = await verifyRes.json();
+      if (verifyRes.status !== 200 || verifyData.settled_count !== 2) {
+        throw new Error(`Batch verify failed: ${JSON.stringify(verifyData)}`);
       }
     });
 

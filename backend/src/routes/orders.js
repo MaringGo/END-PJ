@@ -5,6 +5,16 @@ import { authMiddleware, roleMiddleware } from '../middleware/auth.js';
 
 const router = express.Router();
 
+const LATEST_PAYMENT_JOIN = `
+  LEFT JOIN LATERAL (
+    SELECT p.payment_status AS payment_record_status, p.payment_method
+    FROM payments p
+    WHERE p.order_id = o.id
+    ORDER BY p.updated_at DESC, p.id DESC
+    LIMIT 1
+  ) pay ON TRUE
+`;
+
 // Get all orders (Requires authentication)
 router.get('/', authMiddleware, async (req, res) => {
   try {
@@ -15,6 +25,8 @@ router.get('/', authMiddleware, async (req, res) => {
     const query = `
       SELECT 
         o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
+        pay.payment_record_status,
+        pay.payment_method,
         COALESCE(
           json_agg(
             json_build_object(
@@ -27,10 +39,11 @@ router.get('/', authMiddleware, async (req, res) => {
           ) FILTER (WHERE oi.id IS NOT NULL), '[]'
         ) as items
       FROM orders o
+      ${LATEST_PAYMENT_JOIN}
       LEFT JOIN order_items oi ON o.id = oi.order_id
       LEFT JOIN products p ON oi.product_id = p.id
       ${whereClause}
-      GROUP BY o.id
+      GROUP BY o.id, pay.payment_record_status, pay.payment_method
       ORDER BY o.created_at DESC
     `;
     const result = await pool.query(query, params);
@@ -46,8 +59,10 @@ router.get('/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
   try {
     let orderQuery = `
-      SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at
+      SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
+             pay.payment_record_status, pay.payment_method
       FROM orders o
+      ${LATEST_PAYMENT_JOIN}
       WHERE o.id = $1
     `;
     const params = [id];
@@ -84,8 +99,10 @@ router.get('/track/:orderCode', async (req, res) => {
   const { orderCode } = req.params;
   try {
     const orderQuery = `
-      SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at
+      SELECT o.id, o.order_code, o.table_no, o.user_id, o.total_price, o.status, o.payment_status, o.created_at,
+             pay.payment_record_status, pay.payment_method
       FROM orders o
+      ${LATEST_PAYMENT_JOIN}
       WHERE o.order_code = $1
     `;
     const orderResult = await pool.query(orderQuery, [orderCode]);
@@ -228,7 +245,7 @@ router.post('/', async (req, res) => {
 
 // Update order status (Staff/Chef/Manager/Admin)
 // Flow: pending -> confirmed -> preparing -> ready -> served -> completed (or cancelled)
-router.put('/:id/status', authMiddleware, async (req, res) => {
+router.put('/:id/status', authMiddleware, roleMiddleware(['admin', 'manager', 'chef', 'staff']), async (req, res) => {
   const { id } = req.params;
   const { status, payment_status } = req.body;
 

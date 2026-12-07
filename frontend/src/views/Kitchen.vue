@@ -88,6 +88,37 @@
 
       <!-- Orders Grid Display -->
       <div v-else>
+        <!-- Table Bill Consolidation Banner (when a table has 2+ served unpaid orders) -->
+        <div
+          v-if="(activeTab === 'served' || activeTab === 'all') && multiOrderServedTables.length > 0"
+          class="mb-6 bg-accent/10 border border-accent/30 rounded-2xl p-4"
+        >
+          <div class="flex items-center gap-2 font-bold text-accent mb-3">
+            <span>🧾 เช็คบิลรวมตามโต๊ะ (โต๊ะที่มีหลายออเดอร์เสิร์ฟแล้วรอชำระ):</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div
+              v-for="tbl in multiOrderServedTables"
+              :key="tbl.table_no"
+              class="bg-base-100 rounded-xl p-3 border border-base-300 flex items-center justify-between gap-3 shadow-sm"
+            >
+              <div>
+                <div class="font-bold text-sm">📍 {{ tbl.table_no }} ({{ tbl.orders.length }} บิล)</div>
+                <div class="text-xs text-base-content/60 font-mono">
+                  {{ tbl.orders.map(o => o.order_code).join(', ') }}
+                </div>
+                <div class="font-extrabold text-primary text-base mt-0.5">รวม ฿{{ tbl.total.toFixed(2) }}</div>
+              </div>
+              <button
+                class="btn btn-accent btn-sm text-white shrink-0"
+                @click="openBatchPaymentModal(tbl)"
+              >
+                เช็คบิลรวมโต๊ะ
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Empty State -->
         <div v-if="displayedOrders.length === 0" class="text-center py-20 bg-base-100 rounded-3xl shadow-sm border border-base-300">
           <div class="text-6xl mb-4">🍽️</div>
@@ -208,11 +239,19 @@
 
                 <!-- Step 5: Served -> Request Bill & Pay -->
                 <div v-else-if="order.status === 'served'" class="w-full space-y-2">
+                  <div
+                    v-if="order.payment_record_status === 'awaiting_verification'"
+                    class="alert alert-info py-2 px-3 text-xs font-bold animate-pulse"
+                  >
+                    <span>
+                      {{ order.payment_method === 'cash' ? '🔔 ลูกค้าขอชำระเงินสดที่โต๊ะ' : '🔔 ลูกค้าแจ้งโอน PromptPay แล้ว (รอตรวจสอบ)' }}
+                    </span>
+                  </div>
                   <button 
                     class="btn btn-accent w-full text-white shadow-sm font-bold"
                     @click="openPaymentModal(order)"
                   >
-                    💵 เช็คบิล / ชำระเงิน (฿{{ Number(order.total_price).toFixed(2) }})
+                    💵 {{ order.payment_record_status === 'awaiting_verification' ? 'ตรวจสอบและปิดบิล' : 'เช็คบิล / ชำระเงิน' }} (฿{{ Number(order.total_price).toFixed(2) }})
                   </button>
                 </div>
 
@@ -239,41 +278,48 @@
           <button class="btn btn-sm btn-circle btn-ghost absolute right-4 top-4" @click="closePaymentModal">✕</button>
         </form>
 
-        <h3 class="font-bold text-2xl mb-1">เช็คบิล / รับชำระเงิน</h3>
+        <h3 class="font-bold text-2xl mb-1">
+          {{ batchTable ? `เช็คบิลรวมทั้งโต๊ะ (${batchTable.table_no})` : 'เช็คบิล / รับชำระเงิน' }}
+        </h3>
         <p class="text-sm text-base-content/70 mb-4 font-semibold">
-          {{ selectedOrder?.table_no }} • {{ selectedOrder?.order_code }}
+          <template v-if="batchTable">
+            รวม {{ batchTable.orders.length }} บิล: {{ batchTable.orders.map(o => o.order_code).join(', ') }}
+          </template>
+          <template v-else>
+            {{ selectedOrder?.table_no }} • {{ selectedOrder?.order_code }}
+          </template>
         </p>
 
         <!-- Total Amount -->
-        <div class="bg-base-200 p-4 rounded-2xl mb-6">
+        <div class="bg-base-200 p-4 rounded-2xl mb-4">
           <div class="text-xs text-base-content/60 mb-1">ยอดชำระสุทธิ</div>
-          <div class="text-4xl font-extrabold text-primary">฿{{ Number(selectedOrder?.total_price || 0).toFixed(2) }}</div>
-        </div>
-
-        <!-- QR Code display for customer scanning -->
-        <div class="my-4">
-          <p class="text-xs font-semibold text-base-content/70 mb-3">ให้ลูกค้าสแกน QR Code PromptPay ด้านล่าง:</p>
-          <div class="bg-white p-4 rounded-xl border-4 border-primary inline-block shadow-sm">
-            <img src="/qr-payment.png" alt="QR Code" class="w-44 object-contain mx-auto" />
+          <div class="text-4xl font-extrabold text-primary">
+            ฿{{ Number(batchTable ? batchTable.total : (selectedOrder?.total_price || 0)).toFixed(2) }}
           </div>
         </div>
 
+        <!-- Dynamic QR Code display for customer scanning -->
+        <div class="my-3">
+          <p class="text-xs font-semibold text-base-content/70 mb-2">ให้ลูกค้าสแกน QR Code PromptPay (ล็อกยอดอัตโนมัติ):</p>
+          <PromptPayQr :payload="qrPayload" :amount="batchTable ? batchTable.total : selectedOrder?.total_price" />
+        </div>
+
         <!-- Payment action choices -->
-        <div class="space-y-3 mt-6">
+        <div class="space-y-3 mt-5">
           <button 
             class="btn btn-primary w-full shadow-md"
             @click="completePayment('promptpay')"
             :disabled="isProcessingPayment"
           >
             <span v-if="isProcessingPayment" class="loading loading-spinner loading-sm"></span>
-            ✓ ยืนยันลูกค้าสแกนจ่ายสำเร็จ (PromptPay)
+            ✓ ยืนยันรับเงิน PromptPay แล้ว (ปิดบิล)
           </button>
           <button 
             class="btn btn-outline btn-success w-full"
             @click="completePayment('cash')"
             :disabled="isProcessingPayment"
           >
-            💵 รับเงินสดเรียบร้อยแล้ว
+            💵 รับเงินสดเรียบร้อยแล้ว (ปิดบิล)
           </button>
           <button class="btn btn-ghost w-full" @click="closePaymentModal">
             ย้อนกลับ
@@ -290,6 +336,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import api from '../api/axios';
+import PromptPayQr from '../components/PromptPayQr.vue';
 
 const orders = ref([]);
 const loading = ref(true);
@@ -298,6 +345,8 @@ const isUpdating = ref(null);
 const isProcessingPayment = ref(false);
 const activeTab = ref('all');
 const selectedOrder = ref(null);
+const batchTable = ref(null);
+const qrPayload = ref('');
 let pollingInterval = null;
 
 const activeOrders = computed(() => {
@@ -322,6 +371,18 @@ const readyOrders = computed(() => {
 
 const servedOrders = computed(() => {
   return orders.value.filter(o => o.status === 'served');
+});
+
+const multiOrderServedTables = computed(() => {
+  const groups = {};
+  for (const order of servedOrders.value) {
+    const tbl = order.table_no;
+    if (!tbl || tbl === 'กลับบ้าน' || order.payment_status === 'paid') continue;
+    if (!groups[tbl]) groups[tbl] = { table_no: tbl, orders: [], total: 0 };
+    groups[tbl].orders.push(order);
+    groups[tbl].total += parseFloat(order.total_price || 0);
+  }
+  return Object.values(groups).filter(g => g.orders.length >= 2);
 });
 
 const completedOrders = computed(() => {
@@ -404,11 +465,28 @@ const cancelOrder = async (orderId) => {
 
 const openPaymentModal = async (order) => {
   selectedOrder.value = order;
-  // Create or fetch QR payment
+  batchTable.value = null;
+  qrPayload.value = '';
   try {
-    await api.post(`/payments/create/${order.id}`);
+    const res = await api.post(`/payments/create/${order.id}`);
+    qrPayload.value = res.data?.payment?.qr_code || '';
   } catch (err) {
     console.warn('Payment record check:', err);
+  }
+  document.getElementById('staff_payment_modal').showModal();
+};
+
+const openBatchPaymentModal = async (tableGroup) => {
+  batchTable.value = tableGroup;
+  selectedOrder.value = null;
+  qrPayload.value = '';
+  try {
+    const res = await api.post('/payments/batch/create', {
+      order_ids: tableGroup.orders.map(o => o.id)
+    });
+    qrPayload.value = res.data?.qr_code || '';
+  } catch (err) {
+    console.warn('Batch payment QR error:', err);
   }
   document.getElementById('staff_payment_modal').showModal();
 };
@@ -416,16 +494,25 @@ const openPaymentModal = async (order) => {
 const closePaymentModal = () => {
   document.getElementById('staff_payment_modal').close();
   selectedOrder.value = null;
+  batchTable.value = null;
+  qrPayload.value = '';
 };
 
 const completePayment = async (method) => {
-  if (!selectedOrder.value) return;
+  if (!selectedOrder.value && !batchTable.value) return;
   isProcessingPayment.value = true;
   try {
-    await api.put(`/payments/${selectedOrder.value.id}/verify`, {
-      payment_status: 'completed',
-      payment_method: method
-    });
+    if (batchTable.value) {
+      await api.put('/payments/batch/verify', {
+        order_ids: batchTable.value.orders.map(o => o.id),
+        payment_method: method
+      });
+    } else {
+      await api.put(`/payments/${selectedOrder.value.id}/verify`, {
+        payment_status: 'completed',
+        payment_method: method
+      });
+    }
     closePaymentModal();
     await fetchOrders();
     alert('บันทึกการชำระเงินเรียบร้อยแล้ว! ปิดออเดอร์สำเร็จ');
