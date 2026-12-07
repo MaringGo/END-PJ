@@ -18,52 +18,89 @@
         <span>{{ error }}</span>
       </div>
 
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        
-        <!-- Total Revenue -->
-        <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-success">
-          <div class="stat-figure text-success">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+      <div v-else class="space-y-8">
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          
+          <!-- Total Revenue -->
+          <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-success">
+            <div class="stat-figure text-success">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            </div>
+            <div class="stat-title">รายได้รวมทั้งหมด</div>
+            <div class="stat-value text-success text-3xl">฿{{ formatCurrency(stats.total_revenue) }}</div>
+            <div class="stat-desc">จากทุกคำสั่งซื้อที่ชำระเงินแล้ว</div>
           </div>
-          <div class="stat-title">รายได้รวมทั้งหมด</div>
-          <div class="stat-value text-success text-3xl">฿{{ formatCurrency(stats.total_revenue) }}</div>
-          <div class="stat-desc">จากทุกคำสั่งซื้อที่ชำระเงินแล้ว</div>
-        </div>
-        
-        <!-- Today Revenue -->
-        <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-primary">
-          <div class="stat-figure text-primary">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+          
+          <!-- Today Revenue -->
+          <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-primary">
+            <div class="stat-figure text-primary">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
+            </div>
+            <div class="stat-title">รายรับวันนี้</div>
+            <div class="stat-value text-primary text-3xl">฿{{ formatCurrency(stats.today_revenue) }}</div>
+            <div class="stat-desc">ยอดชำระแล้ววันนี้ ({{ stats.today_orders }} บิล)</div>
           </div>
-          <div class="stat-title">รายได้วันนี้</div>
-          <div class="stat-value text-primary text-3xl">฿{{ formatCurrency(stats.today_revenue) }}</div>
-          <div class="stat-desc">ยอดขายเฉพาะวันนี้</div>
+
+          <!-- Total Orders -->
+          <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-info">
+            <div class="stat-figure text-info">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+            </div>
+            <div class="stat-title">บิลที่ชำระแล้วทั้งหมด</div>
+            <div class="stat-value text-info text-3xl">{{ stats.total_orders }}</div>
+            <div class="stat-desc">คำสั่งซื้อที่ปิดบิลแล้ว</div>
+          </div>
+          
+          <!-- Today Unpaid / Pending Bill -->
+          <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-warning">
+            <div class="stat-figure text-warning">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            </div>
+            <div class="stat-title">รอเช็คบิลวันนี้</div>
+            <div class="stat-value text-warning text-3xl">฿{{ formatCurrency(stats.today_unpaid_amount) }}</div>
+            <div class="stat-desc">{{ stats.today_unpaid_orders || 0 }} ออเดอร์ที่กำลังทาน/รอชำระ</div>
+          </div>
+          
         </div>
 
-        <!-- Total Orders -->
-        <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-info">
-          <div class="stat-figure text-info">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+        <!-- Today Payment Breakdown -->
+        <div class="card bg-base-100 shadow-sm border border-base-200">
+          <div class="card-body">
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4">
+              <div>
+                <h2 class="card-title text-xl">💰 สรุปรายรับประจำวันแยกตามช่องทางชำระเงิน</h2>
+                <p class="text-sm text-base-content/70">ยอดรายรับจริงวันนี้ตามเวลาประเทศไทย (เฉพาะบิลที่ชำระเงินสำเร็จแล้ว)</p>
+              </div>
+              <router-link to="/reports" class="btn btn-primary btn-sm">
+                📊 ดูตารางรายรับรายวันและประวัติบิล
+              </router-link>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div class="bg-base-200/70 p-4 rounded-xl flex items-center justify-between">
+                <div>
+                  <div class="text-xs text-base-content/70 font-semibold">📱 โอนผ่าน PromptPay</div>
+                  <div class="text-2xl font-bold text-primary mt-1">฿{{ formatCurrency(stats.today_promptpay_revenue) }}</div>
+                </div>
+                <span class="badge badge-primary badge-outline">PromptPay</span>
+              </div>
+              <div class="bg-base-200/70 p-4 rounded-xl flex items-center justify-between">
+                <div>
+                  <div class="text-xs text-base-content/70 font-semibold">💵 ชำระด้วยเงินสด</div>
+                  <div class="text-2xl font-bold text-success mt-1">฿{{ formatCurrency(stats.today_cash_revenue) }}</div>
+                </div>
+                <span class="badge badge-success badge-outline">Cash</span>
+              </div>
+              <div class="bg-primary/10 p-4 rounded-xl flex items-center justify-between border border-primary/20">
+                <div>
+                  <div class="text-xs text-base-content/70 font-semibold">✅ รวมรายรับวันนี้</div>
+                  <div class="text-2xl font-extrabold text-primary mt-1">฿{{ formatCurrency(stats.today_revenue) }}</div>
+                </div>
+                <span class="badge badge-primary">{{ stats.today_orders }} บิล</span>
+              </div>
+            </div>
           </div>
-          <div class="stat-title">จำนวนคำสั่งซื้อรวม</div>
-          <div class="stat-value text-info text-3xl">{{ stats.total_orders }}</div>
-          <div class="stat-desc">คำสั่งซื้อทั้งหมดในระบบ</div>
         </div>
-        
-        <!-- Today Orders -->
-        <div class="stat bg-base-100 shadow-sm rounded-box border-t-4 border-warning">
-          <div class="stat-figure text-warning">
-            <svg xmlns="http://www.w3.org/2000/svg" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-          </div>
-          <div class="stat-title">คำสั่งซื้อวันนี้</div>
-          <div class="stat-value text-warning text-3xl">{{ stats.today_orders }}</div>
-          <div class="stat-desc">ออเดอร์ที่เข้ามาในวันนี้</div>
-        </div>
-        
-      </div>
-      
-      <div v-if="!loading && !error" class="mt-8 text-center bg-base-100 p-8 rounded-box shadow-sm border border-base-300">
-        <p class="text-xl text-base-content/70">สถิติและกราฟเพิ่มเติมจะถูกเพิ่มเข้ามาในอนาคต 🚀</p>
       </div>
 
     </div>
@@ -78,7 +115,11 @@ const stats = ref({
   total_orders: 0,
   total_revenue: 0,
   today_orders: 0,
-  today_revenue: 0
+  today_revenue: 0,
+  today_promptpay_revenue: 0,
+  today_cash_revenue: 0,
+  today_unpaid_orders: 0,
+  today_unpaid_amount: 0
 });
 const loading = ref(true);
 const error = ref(null);

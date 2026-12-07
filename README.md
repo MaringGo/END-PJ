@@ -173,11 +173,12 @@ docker-compose up --build
 - `GET /api/payments/history/all` - ประวัติการชำระเงิน
 
 ### รายงาน (Reports) - เฉพาะ Admin/Manager
-- `GET /api/reports/sales` - รายงานยอดขาย
+- `GET /api/reports/sales` - รายงานรายรับประจำวัน (รองรับ `startDate`, `endDate`, แยก PromptPay / เงินสด ตามเวลาไทย)
+- `GET /api/reports/daily/:date` - ดูรายละเอียดบิลที่ชำระเงินแล้วทั้งหมดของวันที่ระบุ (`YYYY-MM-DD`)
 - `GET /api/reports/summary/weekly` - สรุปรายสัปดาห์
 - `GET /api/reports/summary/monthly` - สรุปรายเดือน
 - `GET /api/reports/products/top` - เมนูยอดฮิต
-- `GET /api/reports/analytics/summary` - บทวิเคราะห์ภาพรวม
+- `GET /api/reports/analytics/summary` - สรุปยอดวันนี้ (รายรับ, PromptPay, เงินสด, ยอดรอเช็คบิล) และภาพรวมทั้งหมด
 
 ## ฟีเจอร์ที่มีในระบบ (Features)
 
@@ -191,7 +192,7 @@ docker-compose up --build
 ✅ หน้าจอครัว (Kitchen Display System) แบบแยกแท็บ 6 ขั้นตอน พร้อมระบบเช็คบิล/รับชำระเงินสดและ PromptPay
 ✅ หน้าจอติดตามคำสั่งซื้อ (Orders Stepper) แสดงขั้นตอนสถานะอาหารแบบเรียลไทม์ และปุ่มสแกนจ่ายเงินเมื่อเสิร์ฟแล้ว
 ✅ เลือกระบุหมายเลขโต๊ะ (โต๊ะ 1-10 หรือ สั่งกลับบ้าน)
-✅ รายงานยอดขายและการเงินแบบกราฟ (Admin/Manager เท่านั้น)
+✅ **ระบบรายรับประจำวัน (Daily Revenue)**: ตารางรายรับรายวัน กรองช่วงวันที่ แยกยอด PromptPay / เงินสด ยอดรอเช็คบิลวันนี้ และดูบิลรายวัน (นับเวลาไทย `Asia/Bangkok`)
 ✅ บันทึกประวัติการเปลี่ยนแปลงสต็อก (Stock Logs) อย่างละเอียด
 
 ## การพัฒนา (Development)

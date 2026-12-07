@@ -391,14 +391,50 @@ async function runTests() {
       }
     });
 
-    // 9. Reports & Analytics (RBAC check)
-    await test('Admin access Reports (Allowed)', async () => {
+    // 9. Reports & Analytics (RBAC + Daily Revenue checks)
+    let latestDailyDate;
+    await test('Admin access Reports Analytics Summary (includes today breakdown)', async () => {
       const res = await fetch(`${BASE_URL}/api/reports/analytics/summary`, {
         headers: { 'Authorization': `Bearer ${adminToken}` }
       });
       const data = await res.json();
-      if (res.status !== 200 || data.total_orders === undefined) {
+      if (
+        res.status !== 200 ||
+        data.total_orders === undefined ||
+        data.today_revenue === undefined ||
+        data.today_promptpay_revenue === undefined ||
+        data.today_cash_revenue === undefined
+      ) {
         throw new Error(`Analytics failed: ${JSON.stringify(data)}`);
+      }
+    });
+
+    await test('Get Daily Revenue Report (/api/reports/sales)', async () => {
+      const res = await fetch(`${BASE_URL}/api/reports/sales`, {
+        headers: { 'Authorization': `Bearer ${managerToken}` }
+      });
+      const data = await res.json();
+      if (res.status !== 200 || !Array.isArray(data) || data.length === 0) {
+        throw new Error(`Daily sales report failed: ${JSON.stringify(data)}`);
+      }
+      const latest = data[0];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(latest.date) || parseFloat(latest.total_revenue) <= 0) {
+        throw new Error(`Invalid daily row: ${JSON.stringify(latest)}`);
+      }
+      latestDailyDate = latest.date;
+    });
+
+    await test('Get Daily Revenue Bill Details (/api/reports/daily/:date)', async () => {
+      const res = await fetch(`${BASE_URL}/api/reports/daily/${latestDailyDate}`, {
+        headers: { 'Authorization': `Bearer ${adminToken}` }
+      });
+      const data = await res.json();
+      if (res.status !== 200 || data.date !== latestDailyDate || !Array.isArray(data.orders) || data.orders.length === 0) {
+        throw new Error(`Daily detail failed: ${JSON.stringify(data)}`);
+      }
+      const foundOrder = data.orders.some(o => o.order_code === dineInOrder.order_code);
+      if (!foundOrder) {
+        throw new Error(`Expected order ${dineInOrder.order_code} in daily orders`);
       }
     });
 
